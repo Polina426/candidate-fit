@@ -1,0 +1,13 @@
+{
+  "name": "candidate-fit",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "start:test": "http-server . --address 127.0.0.1 --port 4173 --silent",
+    "test": "playwright test"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.56.1",
+    "http-server": "^14.1.1"
+  }
+}
