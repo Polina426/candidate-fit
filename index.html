@@ -429,7 +429,7 @@
     <section class="card app-card">
       <div class="section-head">
         <h2 class="section-title">Вход в приложение</h2>
-        <p class="section-hint">Демонстрационная авторизация без сервера.</p>
+        <p class="section-hint">Учебная демонстрация без настоящей защиты аккаунтов. Используйте только вымышленные данные кандидатов; реальные персональные данные вводить нельзя.</p>
       </div>
 
       <form id="loginForm">
@@ -455,7 +455,7 @@
         <button class="btn btn-outline-secondary" type="button" id="logoutButton">Выйти</button>
       </div>
       <h1 class="hero-title">Candidate Fit</h1>
-      <p class="hero-lead">Оцените кандидата после интервью по трём критериям — приложение рассчитает средний балл и подскажет рекомендацию.</p>
+      <p class="hero-lead">Учебная демонстрация без настоящей защиты аккаунтов. Не вводите реальные персональные данные кандидатов — используйте только вымышленные имена и комментарии.</p>
     </header>
 
     <section class="card app-card">
@@ -467,7 +467,7 @@
       <form id="fitForm">
         <div class="mb-3">
           <label class="form-label" for="candidateName">Имя кандидата</label>
-          <input class="form-control" id="candidateName" placeholder="Например, Анна Иванова" required />
+          <input class="form-control" id="candidateName" maxlength="100" placeholder="Например, Анна Иванова" required />
         </div>
 
         <div class="criteria-panel">
@@ -501,8 +501,9 @@
 
         <div class="mb-4">
           <label class="form-label" for="comment">Комментарий</label>
-          <textarea class="form-control" id="comment" rows="3" placeholder="Ключевые наблюдения после интервью"></textarea>
+          <textarea class="form-control" id="comment" rows="3" maxlength="1000" placeholder="Ключевые наблюдения после интервью"></textarea>
         </div>
+        <div id="evaluationMessage" aria-live="polite"></div>
 
         <div class="actions">
           <button class="btn btn-primary btn-lg" type="submit">Получить рекомендацию</button>
@@ -537,6 +538,9 @@
     const authStorageKey = 'candidateFitDemoAuthenticated';
     const demoUsername = 'demo';
     const demoPassword = 'demo123';
+    class InvalidJsonError extends Error {}
+    class InvalidEvaluationError extends Error {}
+    class StorageUnavailableError extends Error {}
     let historyLoaded = false;
 
     loginForm.addEventListener('submit', (event) => {
@@ -608,11 +612,28 @@
       event.preventDefault();
       if (!form.reportValidity()) return;
 
-      const name = document.getElementById('candidateName').value.trim();
-      const motivation = Number(document.getElementById('motivation').value);
-      const experience = Number(document.getElementById('experience').value);
-      const communication = Number(document.getElementById('communication').value);
-      const comment = document.getElementById('comment').value.trim();
+      const nameInput = document.getElementById('candidateName');
+      const commentInput = document.getElementById('comment');
+      const name = nameInput.value.trim();
+      const comment = commentInput.value.trim();
+
+      nameInput.setCustomValidity(name.length > 100
+        ? 'Имя кандидата не должно превышать 100 символов.'
+        : '');
+      commentInput.setCustomValidity(comment.length > 1000
+        ? 'Комментарий не должен превышать 1000 символов.'
+        : '');
+      if (!form.reportValidity()) return;
+
+      const motivation = parseScore(document.getElementById('motivation').value);
+      const experience = parseScore(document.getElementById('experience').value);
+      const communication = parseScore(document.getElementById('communication').value);
+      if (motivation === null || experience === null || communication === null) {
+        document.getElementById('evaluationMessage').innerHTML =
+          '<div class="alert alert-danger mb-0" role="alert">Некорректная оценка. Допустимы только целые числа от 1 до 5.</div>';
+        return;
+      }
+      document.getElementById('evaluationMessage').innerHTML = '';
       const average = (motivation + experience + communication) / 3;
 
       let recommendation = 'Не рекомендуем';
@@ -646,6 +667,9 @@
     resetButton.addEventListener('click', () => {
       form.reset();
       sliders.forEach(id => document.getElementById(id + 'Value').textContent = '3');
+      document.getElementById('candidateName').setCustomValidity('');
+      document.getElementById('comment').setCustomValidity('');
+      document.getElementById('evaluationMessage').innerHTML = '';
       result.classList.add('d-none');
       result.innerHTML = '';
       currentEvaluation = null;
@@ -730,6 +754,9 @@
       button.disabled = true;
 
       try {
+        if (!isValidNewEvaluation(currentEvaluation)) {
+          throw new TypeError('Некорректные данные оценки.');
+        }
         const latestEvaluations = readEvaluations();
         const existingEvaluation = latestEvaluations.find(record => record.id === currentEvaluation.id);
         if (existingEvaluation) {
@@ -758,27 +785,57 @@
     }
 
     function readEvaluations() {
-      const rawValue = localStorage.getItem(storageKey);
+      let rawValue;
+      try {
+        rawValue = localStorage.getItem(storageKey);
+      } catch (error) {
+        throw new StorageUnavailableError(error);
+      }
       if (rawValue === null) return [];
 
-      const parsed = JSON.parse(rawValue);
-      if (!Array.isArray(parsed) || !parsed.every(isEvaluation)) {
-        throw new Error('В хранилище обнаружен некорректный формат оценок.');
+      let parsed;
+      try {
+        parsed = JSON.parse(rawValue);
+      } catch (error) {
+        throw new InvalidJsonError(error);
+      }
+      if (!Array.isArray(parsed) || parsed.some(record => !isEvaluation(record))) {
+        throw new InvalidEvaluationError();
       }
       return parsed;
     }
 
     function isEvaluation(value) {
-      return value !== null
-        && typeof value === 'object'
-        && typeof value.id === 'string'
+      if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+      if (typeof value.id !== 'string' || value.id.trim().length === 0 || value.id.length > 200) return false;
+      if (typeof value.name !== 'string' || value.name.trim().length === 0 || value.name.length > 100) return false;
+      if (typeof value.comment !== 'string' || value.comment.length > 1000) return false;
+      if (![value.motivation, value.experience, value.communication].every(isValidScore)) return false;
+      if (typeof value.average !== 'number' || !Number.isFinite(value.average)
+        || value.average < 1 || value.average > 5) return false;
+
+      const expectedAverage = (value.motivation + value.experience + value.communication) / 3;
+      if (value.average !== expectedAverage) return false;
+      if (value.recommendation !== getRecommendation(expectedAverage)) return false;
+      if (typeof value.savedAt !== 'string' || !isValidSavedDate(value.savedAt)) return false;
+      return true;
+    }
+
+    function isValidNewEvaluation(value) {
+      if (!value || typeof value !== 'object') return false;
+      const expectedAverage = (value.motivation + value.experience + value.communication) / 3;
+      return typeof value.id === 'string'
         && typeof value.name === 'string'
-        && [value.motivation, value.experience, value.communication].every(score =>
-          Number.isInteger(score) && score >= 1 && score <= 5)
+        && value.name.trim().length > 0
+        && value.name.length <= 100
         && typeof value.comment === 'string'
-        && Number.isFinite(value.average) && value.average >= 1 && value.average <= 5
-        && ['Рекомендуем дальше', 'Нужен дополнительный чек', 'Не рекомендуем'].includes(value.recommendation)
-        && typeof value.savedAt === 'string' && !Number.isNaN(new Date(value.savedAt).getTime());
+        && value.comment.length <= 1000
+        && [value.motivation, value.experience, value.communication].every(isValidScore)
+        && typeof value.average === 'number'
+        && Number.isFinite(value.average)
+        && value.average === expectedAverage
+        && value.recommendation === getRecommendation(expectedAverage)
+        && value.savedAt === null;
     }
 
     function renderHistory() {
@@ -824,6 +881,33 @@
       return 'text-bg-danger';
     }
 
+    function getRecommendation(average) {
+      if (average >= 4) return 'Рекомендуем дальше';
+      if (average >= 3) return 'Нужен дополнительный чек';
+      return 'Не рекомендуем';
+    }
+
+    function parseScore(rawValue) {
+      if (typeof rawValue !== 'string' || !/^[1-5]$/.test(rawValue)) return null;
+      const score = Number(rawValue);
+      return isValidScore(score) ? score : null;
+    }
+
+    function isValidScore(score) {
+      return typeof score === 'number'
+        && Number.isFinite(score)
+        && Number.isInteger(score)
+        && score >= 1
+        && score <= 5;
+    }
+
+    function isValidSavedDate(value) {
+      if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{3})?(?:Z|[+-]\d{2}:\d{2})$/.test(value)) {
+        return false;
+      }
+      return !Number.isNaN(new Date(value).getTime());
+    }
+
     function createEvaluationId() {
       if (globalThis.crypto && typeof globalThis.crypto.randomUUID === 'function') {
         return globalThis.crypto.randomUUID();
@@ -832,16 +916,33 @@
     }
 
     function showSaveError(error) {
+      if (error instanceof TypeError) {
+        document.getElementById('saveMessage').innerHTML =
+          '<div class="alert alert-danger mb-0" role="alert">Оценка содержит некорректные данные. Проверьте имя, комментарий и оценки от 1 до 5.</div>';
+        console.error('Candidate Fit: некорректные данные оценки.', error);
+        return;
+      }
       const message = error instanceof DOMException && error.name === 'QuotaExceededError'
         ? 'Не удалось сохранить оценку: хранилище браузера заполнено.'
-        : 'Не удалось сохранить оценку. Проверьте доступность localStorage и попробуйте ещё раз.';
+        : error instanceof InvalidJsonError
+          ? 'Не удалось сохранить оценку: в хранилище поврежден JSON истории.'
+          : error instanceof InvalidEvaluationError
+            ? 'Не удалось сохранить оценку: в хранилище есть записи неверного формата.'
+            : error instanceof StorageUnavailableError
+              ? 'Не удалось сохранить оценку: localStorage недоступен.'
+              : 'Не удалось сохранить оценку. Проверьте доступность localStorage и попробуйте ещё раз.';
       document.getElementById('saveMessage').innerHTML = `<div class="alert alert-danger mb-0" role="alert">${message}</div>`;
       console.error('Candidate Fit: ошибка сохранения оценки в localStorage.', error);
     }
 
     function showHistoryError(error) {
       historyList.innerHTML = '';
-      historyMessage.innerHTML = '<div class="alert alert-danger mb-0" role="alert">Не удалось загрузить историю оценок из localStorage. Проверьте настройки хранения браузера.</div>';
+      const message = error instanceof InvalidJsonError
+        ? 'История оценок повреждена: сохранён некорректный JSON.'
+        : error instanceof InvalidEvaluationError
+          ? 'История оценок содержит повреждённые записи и не может быть показана.'
+          : 'Не удалось загрузить историю оценок: localStorage недоступен. Проверьте настройки хранения браузера.';
+      historyMessage.innerHTML = `<div class="alert alert-danger mb-0" role="alert">${message}</div>`;
       console.error('Candidate Fit: ошибка чтения истории оценок из localStorage.', error);
     }
 

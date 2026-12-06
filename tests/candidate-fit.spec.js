@@ -99,3 +99,53 @@ test('сохраняет оценку в localStorage и восстанавли�
   await expect(page.locator('.result-value')).toContainText('4.3');
   await expect(page.locator('.result-badge')).toHaveText('Рекомендуем дальше');
 });
+
+test('показывает учебное предупреждение и запрещает реальные данные кандидатов', async ({ page }) => {
+  await expect(page.locator('#loginScreen').getByText(/Учебная демонстрация без настоящей защиты аккаунтов/)).toBeVisible();
+  await signIn(page);
+  await expect(page.locator('#application').getByText(/Не вводите реальные персональные данные кандидатов/)).toBeVisible();
+  await expect(page.locator('#candidateName')).toHaveAttribute('maxlength', '100');
+  await expect(page.locator('#comment')).toHaveAttribute('maxlength', '1000');
+});
+
+test('не принимает имя или комментарий сверх установленных лимитов при обработке', async ({ page }) => {
+  await signIn(page);
+  await page.locator('#candidateName').evaluate(input => {
+    input.value = 'A'.repeat(101);
+  });
+  await page.locator('#comment').evaluate(input => {
+    input.value = 'B'.repeat(1001);
+  });
+  await page.getByRole('button', { name: 'Получить рекомендацию' }).click();
+  await expect(page.locator('#candidateName')).toBeFocused();
+});
+
+test('не принимает NaN и недопустимые оценки', async ({ page }) => {
+  await signIn(page);
+  await page.locator('#candidateName').fill('Вымышленный Кандидат');
+  await page.locator('#motivation').evaluate(input => {
+    input.type = 'text';
+    input.value = 'NaN';
+  });
+  await page.getByRole('button', { name: 'Получить рекомендацию' }).click();
+  await expect(page.locator('#evaluationMessage')).toContainText('Допустимы только целые числа');
+});
+
+test('безопасно показывает поврежденный JSON истории', async ({ page }) => {
+  await signIn(page);
+  await page.evaluate(() => localStorage.setItem('candidateFitEvaluations', '{bad json'));
+  await page.reload();
+  await expect(page.locator('#application')).toBeVisible();
+  await expect(page.locator('#historyMessage')).toContainText(/поврежден|некорректный/i);
+});
+
+test('экранирует HTML в имени и комментарии сохраненной записи', async ({ page }) => {
+  await signIn(page);
+  await calculateEvaluation(page, '<img src=x onerror=alert(1)>');
+  await page.locator('#comment').fill('<script>window.__xss=1</script>');
+  await page.getByRole('button', { name: 'Получить рекомендацию' }).click();
+  await page.getByRole('button', { name: 'Сохранить оценку' }).click();
+  await expect(page.locator('.result-name')).toHaveText('<img src=x onerror=alert(1)>');
+  await expect(page.locator('.result-comment')).toContainText('<script>window.__xss=1</script>');
+  await expect.poll(() => page.evaluate(() => window.__xss)).toBeUndefined();
+});
