@@ -8,7 +8,7 @@ Bootstrap 5.3.3.
 
 Файлы библиотеки подключены локально из `vendor/bootstrap/`: `bootstrap.min.css` и `bootstrap.bundle.min.js`. CDN, внешние шрифты и иконки не используются, поэтому интерфейс работает без подключения к сети.
 
-Кастомизация выполняется через CSS-переменные Bootstrap (`--bs-primary`, `--bs-primary-rgb`, `--bs-secondary-rgb`, `--bs-body-color`, `--bs-body-bg`, `--bs-border-color`) и точечные переопределения в `<style>` после подключения библиотеки.
+Кастомизация выполняется через CSS-переменные Bootstrap (`--bs-primary`, `--bs-primary-rgb`, `--bs-secondary-rgb`, `--bs-body-color`, `--bs-body-bg`, `--bs-border-color`) и точечные переопределения в `assets/css/app.css`, подключённом после таблицы стилей библиотеки.
 
 Используемые компоненты:
 - Container

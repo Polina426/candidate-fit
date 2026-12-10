@@ -66,8 +66,10 @@ jobs:
 
       - name: Prepare site files
         run: |
-          mkdir -p _site/vendor
+          mkdir -p _site/assets _site/vendor
           cp index.html _site/index.html
+          cp -R assets/css _site/assets/css
+          cp -R assets/js _site/assets/js
           cp -R vendor/bootstrap _site/vendor/bootstrap
 
       - name: Upload GitHub Pages artifact
