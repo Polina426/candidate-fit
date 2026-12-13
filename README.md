@@ -39,6 +39,12 @@ Playwright автоматически запускает тестовый веб
 
 `app.js` использует модули авторизации, расчёта, хранения и отображения. `storage.js` использует проверки из `evaluation.js`, а `view.js` импортирует классы ошибок хранилища. Подробности и схему зависимостей см. в [ARCHITECTURE.md](./ARCHITECTURE.md).
 
+## Документация
+
+- [ARCHITECTURE.md](./ARCHITECTURE.md) — устройство приложения и зависимости модулей.
+- [DESIGN.md](./DESIGN.md) — визуальное направление и описание интерфейса.
+- [DESIGN_REFERENCES.md](./DESIGN_REFERENCES.md) — основной визуальный референс и его соответствие реализации.
+
 ## CI/CD и публикация на GitHub Pages
 
 Workflow GitHub Actions находится в `.github/workflows/deploy.yml`:
